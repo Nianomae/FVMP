@@ -3,6 +3,7 @@
 import ctypes as ct
 import io
 import json
+import math
 import os
 import queue
 import random
@@ -1107,6 +1108,16 @@ class App(tk.Tk):
         menu.add_command(label="Настройки", command=self.settings)
         menu.tk_popup(self.winfo_rootx() + self.W - 295, self.winfo_rooty() + 34)
 
+    def title_buttons(self):
+        return [
+            (179, 0xE721, self.find),
+            (150, 0xE712, self.more),
+            (121, 0xE713, self.settings),
+            (75, 0xE921, self.minimize),
+            (46, 0xE922, self.maximize),
+            (18, 0xE8BB, self.quit_app),
+        ]
+
     def titlebar(self):
         w = self.W
         c = "#c2c9d6"
@@ -1114,14 +1125,7 @@ class App(tk.Tk):
         self.text(14, 17, APP_NAME, 16, c, "h")
         self.box(w - 99, 8, 1, 18, "#545b67")
         self.random_var.set(self.cfg["shuffle"])
-        for dx, ic, func in [
-            (179, 0xE721, self.find),
-            (150, 0xE712, self.more),
-            (121, 0xE713, self.settings),
-            (75, 0xE921, self.minimize),
-            (46, 0xE922, self.maximize),
-            (18, 0xE8BB, self.quit_app),
-        ]:
+        for dx, ic, func in self.title_buttons():
             self.icon(w - dx, 17, ic, 14 if dx > 100 else 11, c)
             self.hit(w - dx - 14, 0, 29, 37, func)
         if self.finding:
@@ -1325,7 +1329,7 @@ class App(tk.Tk):
                 else:
                     self.shape(l + 41, cy - 8, 15, 16, self.fg, shape="play")
             else:
-                self.text(l + 39, cy, "%02d" % (self.top + j + 1), 14, self.muted)
+                self.text(l + 39, cy, self.number(self.top + j + 1), 14, self.muted)
             self.icon(mn, cy, 0xE712, 17, self.fg if active or over else self.muted)
             self.cover_at(l + 87, cy - 22, k, 43)
             self.text(
@@ -1356,7 +1360,7 @@ class App(tk.Tk):
             self.text(
                 clock,
                 cy,
-                format_seconds(m["duration"]),
+                self.clock(m["duration"]),
                 14,
                 self.muted,
                 anchor="center",
@@ -1366,7 +1370,7 @@ class App(tk.Tk):
                 cy - rh // 2,
                 w - l - 32,
                 rh,
-                lambda k=k: self.toggle() if self.current == k else self.play(k),
+                lambda k=k: self.row_click(k),
                 k,
             )
             self.hit(like - 20, cy - 20, 40, 40, lambda k=k: self.like(k), k)
@@ -1383,6 +1387,21 @@ class App(tk.Tk):
                 3,
             )
             self.hit(w - 14, y, 14, length, "scroll")
+
+    def number(self, n):
+        return "%02d" % n
+
+    def clock(self, seconds):
+        return format_seconds(seconds)
+
+    def shown_volume(self):
+        return self.engine.volume
+
+    def row_click(self, k):
+        if self.current == k:
+            self.toggle()
+        else:
+            self.play(k)
 
     @staticmethod
     def count(n):
@@ -1431,21 +1450,30 @@ class App(tk.Tk):
             self.cover_at(19, y - 27, None, 54, 27)
             self.text(87, y, "Выберите трек", 14, self.muted)
         cy = b + 29
-        for dx, shape, d in [(-45, "prev", -1), (45, "next", 1)]:
-            self.shape(c + dx - 8, cy - 9, 16, 18, color, shape=shape)
-            self.hit(c + dx - 20, cy - 21, 40, 42, lambda d=d: self.next(d))
-        self.circle(c, cy, 17.5, color)
-        self.hit(c - 21, cy - 21, 42, 42, self.toggle)
-        if self.current and not self.engine.paused:
-            self.pause_bars(c, cy, self.bar)
-        else:
-            self.shape(c - 4, cy - 7, 11, 14, self.bar, shape="play")
+        self.transport(c, cy, color)
         self.half = min(round(w * 0.212), c - hx - 73)
         if self.current:
             self.hit(c - self.half, b + 50, self.half * 2, 27, "seek")
         self.hit(w - 122, y - 16, 92, 31, "volume")
         self.hit(w - 167, y - 21, 41, 42, self.mute)
         self.timeline()
+
+    def transport(self, c, cy, color):
+        self.skip_button(c - 45, cy, color, -1)
+        self.skip_button(c + 45, cy, color, 1)
+        self.play_button(c, cy, color, self.toggle)
+
+    def skip_button(self, x, cy, color, d):
+        self.shape(x - 8, cy - 9, 16, 18, color, shape="next" if d > 0 else "prev")
+        self.hit(x - 20, cy - 21, 40, 42, lambda: self.next(d))
+
+    def play_button(self, x, cy, color, fn):
+        self.circle(x, cy, 17.5, color)
+        self.hit(x - 21, cy - 21, 42, 42, fn)
+        if self.current and not self.engine.paused:
+            self.pause_bars(x, cy, self.bar)
+        else:
+            self.shape(x - 4, cy - 7, 11, 14, self.bar, shape="play")
 
     def slider(self, x, y, w, v, tag="base"):
         v = min(1, max(0, v))
@@ -1466,10 +1494,7 @@ class App(tk.Tk):
             )
         self.cv.delete("time")
         self.timerefs = []
-        c = self.W // 2
-        y = self.B + 61
-        h = self.half
-        v = self.engine.volume
+        v = self.shown_volume()
         k = self.now()
         duration = (
             self.engine.duration
@@ -1483,18 +1508,24 @@ class App(tk.Tk):
             if self.drag and self.drag[4] == "seek"
             else self.engine.position
         )
+        self.draw_sliders(pos, duration, v)
+
+        if self.detail:
+            self.fg, self.bar, self.muted, self.line = colors
+
+    def draw_sliders(self, pos, duration, v):
+        c = self.W // 2
+        y = self.B + 61
+        h = self.half
         self.slider(c - h, y, 2 * h, pos / duration if duration else 0, "time")
         self.text(
-            c - h - 12, y, format_seconds(pos), 13, self.muted, anchor="e", tag="time"
+            c - h - 12, y, self.clock(pos), 13, self.muted, anchor="e", tag="time"
         )
-        self.text(c + h + 12, y, format_seconds(duration), 13, self.muted, tag="time")
+        self.text(c + h + 12, y, self.clock(duration), 13, self.muted, tag="time")
         self.icon(
             self.W - 145, self.B + 43, 0xE767 if v else 0xE74F, 16, self.fg, "time"
         )
         self.slider(self.W - 122, self.B + 43, 92, v, "time")
-
-        if self.detail:
-            self.fg, self.bar, self.muted, self.line = colors
 
     def button(self, x, y, w, label, fn, active=False, h=36):
         self.box(x, y, w, h, self.line, 8)
@@ -1862,10 +1893,478 @@ class App(tk.Tk):
                 )
 
 
+def roman(n):
+    """Римская запись числа. Ноль — «N» (nulla)."""
+    out = ""
+    for value, sign in zip(
+        (1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1),
+        ("M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"),
+    ):
+        out += sign * (n // value)
+        n %= value
+    return out or "N"
+
+
+class WorseApp(App):
+    """Намеренно неудобный интерфейс. Обычный: --normal."""
+
+    TIPS = (
+        "Совет: музыку лучше слушать ушами",
+        "Совет: если трек закончился, он закончился",
+        "Совет: тишина тоже поддерживается",
+        "Совет: этот совет можно не читать",
+        "Нотное давление в норме. Продолжайте",
+    )
+    TIP_TICKS = 300  # tick() срабатывает каждые 150 мс
+    GAUGE_TICKS = 20
+    RING = 12  # треков на одном обороте
+
+    def __init__(self, home=None):
+        super().__init__(home)
+        # Углы окна: слева сверху, слева снизу, справа сверху.
+        self.order = ["next", "prev", "play"]
+        self.armed = None
+        self.wish = None
+        self.sync = None
+        self.spin = 0
+        self.ticks = 0
+        self.gauges = {"Нотное давление": 0.7, "Влажность баса": 0.4, "Запас «ля»": 0.9}
+
+    def face(self, size, weight=""):
+        if weight == "i":
+            return super().face(size, weight)
+        key = (size, weight)
+        if key not in self.fonts:
+            self.fonts[key] = font.Font(
+                self,
+                family="Times New Roman" if size % 2 else "Comic Sans MS",
+                size=-size,
+                weight="bold" if weight else "normal",
+            )
+        return self.fonts[key]
+
+    def number(self, n):
+        return roman(n)
+
+    def clock(self, seconds):
+        return ":".join(roman(v) for v in divmod(max(0, int(seconds or 0)), 60))
+
+    def title_buttons(self):
+        # Первое число — координата x от левого края.
+        return [
+            (179, 0xE8BB, self.ask_quit),
+            (150, 0xE713, self.settings),
+            (121, 0xE921, self.minimize),
+            (75, 0xE721, self.find),
+            (46, 0xE712, self.more),
+            (18, 0xE922, self.maximize),
+        ]
+
+    def ask_quit(self):
+        if messagebox.askyesno("Выход", "Отменить отмену выхода?", parent=self):
+            self.quit_app()
+
+    def settings(self):
+        if not self.panel:
+            a, b = random.randint(3, 9), random.randint(3, 9)
+            answer = simpledialog.askinteger(
+                "Допуск к настройкам", f"Сколько будет {a} × {b}?", parent=self
+            )
+            if answer is None:
+                return
+            if answer != a * b:
+                return self.notify("Неверно. Настройки вам пока рано")
+        super().settings()
+
+    def row_click(self, k):
+        if k == self.current or k == self.armed:
+            self.armed = None
+            super().row_click(k)
+        else:
+            self.armed = k
+            self.notify("Намерение принято. Нажмите ещё раз для подтверждения")
+
+    # Раскладка: треки по кругу, перемотка — кольцо, заголовок окна внизу.
+    def draw(self):
+        self.pending = None
+        w = self.W = self.cv.winfo_width()
+        h = self.H = self.cv.winfo_height()
+        if w < 700 or h < 460:
+            return
+        self.L = 200
+        self.B = h - 78
+        self.half = 0
+        self.cx = w // 2
+        self.cy = (h - 37) // 2 + 14
+        self.radius = min(self.cy - 75, h - 97 - self.cy, self.cx - 265)
+        self.tile = 46 if self.radius < 250 else 64
+        self.seek_radius = self.radius - self.tile // 2 - 34
+        self.rows = self.RING
+        self.cv.delete("all")
+        self.areas = []
+        self.refs = []
+        self.backdrop()
+        if self.detail:
+            self.box(0, 0, w, h, "#13202c")
+            self.swapped_song_ui()
+        elif self.panel:
+            self.L = 60
+            self.settings_ui()
+        else:
+            self.upside_down_title()
+            self.staircase()
+            self.gadgets()
+            self.ring()
+            self.core()
+        self.corners()
+        self.basement()
+        self.timeline()
+        if self.msg or self.scanning:
+            msg = "Добавление музыки…" if self.scanning else self.msg
+            mw = self.face(14).measure(msg) + 45
+            self.box(self.cx - mw // 2, self.cy - 20, mw, 40, self.fg, 10, "over")
+            self.text(
+                self.cx, self.cy, msg, 14, self.bg, anchor="center", tag="over"
+            )
+        if self.picker:
+            self.picker_ui()
+
+    def backdrop(self):
+        if not self.photo:
+            return
+        x = 0 if self.cfg["scope"] == "window" else 200
+        w = self.W - 2 * x
+        image = self.wallpaper(
+            w,
+            self.H,
+            self.cfg["fit"],
+            self.cfg["blur"],
+            self.cfg["opacity"],
+            self.bg,
+            self.side,
+            self.bar,
+            0,
+            self.H,
+        )
+        self.cv.create_image(x, 0, image=image, anchor="nw")
+
+    def swapped_song_ui(self):
+        """Обычный экран песни, у которого половины поменялись местами."""
+        old = set(self.cv.find_all())
+        first = len(self.areas)
+        self.song_ui()
+        shift = round(self.W * 0.48)
+        for item in set(self.cv.find_all()) - old:
+            x1, _, x2, _ = self.cv.bbox(item) or (0, 0, self.W, 0)
+            if x2 - x1 < self.W * 0.9:
+                self.cv.move(item, shift if x1 < self.W * 0.48 else -shift, 0)
+        self.areas[first:] = [
+            (x1 + d, y1, x2 + d, y2, fn, key)
+            for x1, y1, x2, y2, fn, key in self.areas[first:]
+            for d in [shift if x1 < self.W * 0.48 else -shift]
+        ]
+
+    def tilted(self, angle, *args, **kwargs):
+        self.cv.itemconfigure(self.text(*args, **kwargs), angle=angle)
+
+    def upside_down_title(self):
+        n = len(self.visible)
+        self.top = max(0, min(self.top, n - self.RING))
+        title = {"all": "Все треки", "likes": "Избранное"}.get(self.page, self.page)
+        title += " — " + self.count(n)
+        if n > self.RING:
+            title += f" ({roman(self.top + 1)}–{roman(self.top + self.RING)})"
+        self.tilted(
+            180, self.cx, 18, title, 18, weight="b", anchor="center", limit=self.W - 160
+        )
+
+    def staircase(self):
+        steps = [
+            ("Все треки", "all", lambda: self.show("all")),
+            ("Избранное", "likes", lambda: self.show("likes")),
+            ("+ Плейлист", None, self.create_list),
+        ]
+        names = list(self.cfg["lists"])
+        self.maxleft = max(1, (self.H - 95 - 212) // 44)
+        self.lefttop = max(0, min(self.lefttop, len(names) - self.maxleft))
+        for name in names[self.lefttop : self.lefttop + self.maxleft]:
+            steps.append((name, name, lambda n=name: self.show(n)))
+        for i, (label, page, fn) in enumerate(steps):
+            x = 10 + i % 5 * 10
+            y = 80 + 44 * i
+            angle = (-4, 3, -2, 5)[i % 4]
+            lean = 70 * math.tan(math.radians(angle))
+            active = page == self.page
+            self.cv.create_polygon(
+                (x, y - 16 + lean, x + 140, y - 16 - lean)
+                + (x + 140, y + 16 - lean, x, y + 16 + lean),
+                fill=self.sel if active else self.side,
+                outline=self.line,
+            )
+            self.tilted(angle, x + 70, y, label, 15, anchor="center", limit=122)
+            self.hit(x, y - 20, 140, 40, fn)
+
+    def gadgets(self):
+        x = self.W - 186
+        w = 170
+        buttons = [
+            ("Добавить папку", lambda: self.choose(True)),
+            ("Добавить файлы", self.choose),
+        ]
+        if self.page in self.cfg["lists"]:
+            buttons += [
+                ("Удалить плейлист", self.delete_list),
+                ("Выбрать треки", self.open_picker),
+            ]
+        for i, (label, fn) in enumerate(buttons):
+            self.button(x, 64 + 38 * i, w, label, fn, h=32)
+        for i, (name, value) in enumerate(self.gauges.items()):
+            y = 226 + 34 * i
+            self.text(x, y, name, 12, self.muted, limit=w)
+            self.slider(x + 7, y + 16, w - 14, value)
+        label = "Синхронизировать ноты"
+        if self.sync is not None:
+            label = f"Синхронизация: {self.sync} %"
+        self.button(x, 332, w, label, self.start_sync, h=28)
+
+    def spot(self, j, n):
+        """Место трека на кольце: снизу и против часовой стрелки."""
+        angle = math.radians(270 + self.spin + 360 * j / n)
+        return (
+            round(self.cx + self.radius * math.cos(angle)),
+            round(self.cy - self.radius * math.sin(angle)),
+        )
+
+    def ring(self):
+        keys = self.visible[self.top : self.top + self.RING]
+        s = self.tile
+        for j, k in enumerate(keys):
+            x, y = self.spot(j, len(keys))
+            r = s // 2
+            limit = min(130, int(math.tau * self.radius / len(keys)) - 8)
+            active = k == self.current
+            if active or k in (self.hover, self.armed):
+                self.circle(x, y, r + 4, self.ac if active else self.fg)
+            self.cover_at(x - r, y - r, k, s, r)
+            self.text(x - r - 4, y - r, self.number(self.top + j + 1), 12, self.muted)
+            self.tilted(
+                (-8, 6, -4, 9)[j % 4],
+                x,
+                y + r + 13,
+                self.data[k]["title"],
+                13,
+                self.ac if active else self.fg,
+                anchor="center",
+                limit=limit,
+            )
+            self.heart(x + r + 4, y - r + 4, k)
+            self.hit(x - r, y - r, s, s + 20, lambda k=k: self.row_click(k), k)
+            self.hit(x + r - 7, y - r - 8, 23, 23, lambda k=k: self.like(k), k)
+
+    def core(self):
+        k = self.now()
+        r = self.seek_radius
+        s = int(r * 0.85)
+        y = self.cy - int(r * 0.25)
+        self.cover_at(self.cx - s // 2, y - s // 2, k, s, s // 2)
+        y += s // 2 + 18
+        if not k:
+            self.text(self.cx, y, "Здесь пусто", 15, self.muted, anchor="center")
+            return
+        self.hit(self.cx - s // 2, y - 18 - s, s, s, self.details)
+        limit = int(r * 1.4)
+        data = self.data[k]
+        self.text(self.cx, y, data["title"], 15, anchor="center", limit=limit)
+        self.text(
+            self.cx, y + 18, data["artist"], 12, self.muted, anchor="center", limit=limit
+        )
+
+    def corners(self):
+        colors = self.fg, self.bar
+        if self.detail:
+            self.fg, self.bar = "#d9e3ef", "#13202c"
+        spots = (30, 30), (30, self.H - 67), (self.W - 30, 30)
+        for name, (x, y) in zip(self.order, spots):
+            if name == "play":
+                self.play_button(x, y, self.fg, self.play_and_hide)
+            else:
+                self.skip_button(x, y, self.fg, 1 if name == "next" else -1)
+        self.fg, self.bar = colors
+
+    def basement(self):
+        """Заголовок окна. Внизу и задом наперёд."""
+        y = self.H - 37
+        c = "#c2c9d6"
+        self.box(0, y, self.W, 37, "#1b2026")
+        self.tilted(180, self.W - 14, y + 18, APP_NAME, 16, c, "h")
+        self.random_var.set(self.cfg["shuffle"])
+        for x, ic, fn in self.title_buttons():
+            self.icon(x, y + 18, ic, 14, c)
+            self.hit(x - 14, y, 29, 37, fn)
+        if self.finding:
+            self.search.place(x=215, y=y + 5, width=290, height=27)
+            self.search.lift()
+        else:
+            self.search.place_forget()
+
+    def volume_line(self):
+        # Тихо — справа сверху, громко — слева снизу.
+        return self.W - 40, self.H - 190, self.W - 176, self.H - 64
+
+    def ring_view(self):
+        return not (self.detail or self.panel or self.picker)
+
+    def draw_sliders(self, pos, duration, v):
+        if not self.ring_view():
+            return
+        x1, y1, x2, y2 = self.volume_line()
+        self.cv.create_line(x1, y1, x2, y2, width=4, fill=self.line, tags="time")
+        x, y = x1 + (x2 - x1) * v, y1 + (y2 - y1) * v
+        self.cv.create_line(x1, y1, x, y, width=4, fill=self.fg, tags="time")
+        self.circle(x, y, 8, self.fg, "time")
+        self.icon(
+            self.W - 30, self.H - 67, 0xE767 if v else 0xE74F, 18, self.fg, "time"
+        )
+        cx, cy, r = self.cx, self.cy, self.seek_radius
+        part = min(1, pos / duration) if duration else 0
+        area = cx - r, cy - r, cx + r, cy + r
+        self.cv.create_oval(*area, width=4, outline=self.line, tags="time")
+        self.cv.create_arc(
+            *area,
+            start=270,
+            extent=min(359.9, part * 360),
+            style="arc",
+            width=4,
+            outline=self.ac,
+            tags="time",
+        )
+        angle = math.radians(270 + part * 360)
+        self.circle(
+            cx + r * math.cos(angle), cy - r * math.sin(angle), 8, self.ac, "time"
+        )
+        self.text(
+            cx,
+            cy - int(r * 0.25) + int(r * 0.85) // 2 + 56,
+            f"{self.clock(duration)} / {self.clock(pos)}",
+            13,
+            self.muted,
+            anchor="center",
+            tag="time",
+        )
+        if self.cv.find_withtag("over"):
+            self.cv.tag_lower("time", "over")
+
+    def area(self, e):
+        found = super().area(e)
+        if found or not self.ring_view() or not hasattr(self, "cx"):
+            return found
+        x1, y1, x2, y2 = self.volume_line()
+        if abs(e.x - self.W + 30) < 21 and abs(e.y - self.H + 67) < 21:
+            return (0, 0, 1, 1, self.mute, None)
+        if x2 - 12 < e.x < x1 + 12 and y1 - 12 < e.y < y2 + 12:
+            return (0, 0, 1, 1, "volume", None)
+        distance = math.hypot(e.x - self.cx, e.y - self.cy)
+        if self.current and abs(distance - self.seek_radius) < 12:
+            return (0, 0, 1, 1, "seek", None)
+        return None
+
+    def motion(self, e):
+        kind = self.drag[4] if self.drag else None
+        if kind == "volume":
+            x1, y1, x2, y2 = self.volume_line()
+            dx, dy = x2 - x1, y2 - y1
+            self.volume(((e.x - x1) * dx + (e.y - y1) * dy) / (dx * dx + dy * dy))
+        elif kind == "seek":
+            angle = math.degrees(math.atan2(self.cy - e.y, e.x - self.cx))
+            self.target = (angle - 270) % 360 / 360 * self.engine.duration
+            self.timeline()
+        else:
+            super().motion(e)
+
+    def press(self, e):
+        self.cv.focus_set()
+        a = self.area(e)
+        if a and isinstance(a[4], str):
+            self.drag = a
+            self.motion(e)
+        elif a:
+            a[4]()
+        elif e.y >= self.H - 37:
+            self.move_window(e)
+
+    def double(self, e):
+        if e.y >= self.H - 37 and not self.area(e):
+            self.maximize()
+        else:
+            self.press(e)
+
+    def play_and_hide(self):
+        # После каждого нажатия кнопки переезжают в другие углы.
+        self.order.append(self.order.pop(0))
+        self.redraw()
+        self.toggle()
+
+    def volume(self, v):
+        if self.drag and self.drag[4] == "volume":
+            self.wish = min(1, max(0, v))
+            self.timeline()
+        else:
+            super().volume(v)
+
+    def shown_volume(self):
+        return super().shown_volume() if self.wish is None else self.wish
+
+    def release(self, e):
+        super().release(e)
+        if self.wish is None:
+            return
+        wish = self.wish
+        approved = messagebox.askyesno(
+            "Заявка на громкость",
+            f"Прошу установить громкость {round(wish * 100)} %.\n\nУтвердить заявку?",
+            parent=self,
+        )
+        self.wish = None
+        if approved:
+            self.volume(wish)
+            self.save()
+        self.timeline()
+
+    def keys(self, e):
+        flip = {"Up": "Down", "Down": "Up", "Left": "Right", "Right": "Left"}
+        e.keysym = flip.get(e.keysym, e.keysym)
+        super().keys(e)
+
+    def start_sync(self):
+        if self.sync is None:
+            self.sync = 0
+            self.redraw()
+
+    def tick(self):
+        super().tick()
+        self.ticks += 1
+        if self.sync is not None:
+            self.sync += 3
+            if self.sync > 99:
+                self.sync = None
+                self.notify("Синхронизировано нот: 0")
+            self.redraw()
+        if self.ticks % self.GAUGE_TICKS == 0:
+            self.gauges = {name: random.random() for name in self.gauges}
+            if self.current and not self.engine.paused:
+                self.spin = (self.spin + 10) % 360
+            self.redraw()
+        if self.ticks % self.TIP_TICKS == 0 and not self.msg:
+            self.notify(random.choice(self.TIPS))
+
+
 if __name__ == "__main__":
     ct.windll.user32.SetProcessDPIAware()
-    app = App()
+    args = sys.argv[1:]
+    normal = "--normal" in args
+    paths = [arg for arg in args if arg != "--normal"]
+    app = App() if normal else WorseApp()
     app.frame()
-    if len(sys.argv) > 1:
-        app.add(sys.argv[1:])
+    if paths:
+        app.add(paths)
     app.mainloop()

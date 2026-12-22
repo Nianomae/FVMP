@@ -19,6 +19,12 @@ python -m pip install -r requirements.txt
 python music_player.py
 ```
 
+По умолчанию запускается намеренно неудобный интерфейс. Обычный:
+
+```powershell
+python music_player.py --normal
+```
+
 ## Сборка EXE
 
 В том же окружении:
